@@ -8,11 +8,13 @@ import (
 	"os"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/segmentio/kafka-go"
 )
 
 // Env holds application-wide dependencies, like the database connection.
 type Env struct {
-	DB *pgx.Conn
+	DB          *pgx.Conn
+	KafkaWriter *kafka.Writer
 }
 
 func main() {
@@ -24,14 +26,22 @@ func main() {
 	}
 	defer conn.Close(context.Background())
 
-	// 2. Create an instance of the Env struct with the database connection
-	env := &Env{DB: conn}
+	// 2. Initialize Kafka writer
+	kafkaWriter := &kafka.Writer{
+		Addr:     kafka.TCP("192.168.1.24:9092"),
+		Topic:    "test-login",
+		Balancer: &kafka.LeastBytes{},
+	}
+	defer kafkaWriter.Close()
 
-	// 3. Set up HTTP routes using the handlers from the Env struct
+	// 3. Create an instance of the Env struct with all dependencies
+	env := &Env{DB: conn, KafkaWriter: kafkaWriter}
+
+	// 4. Set up HTTP routes using the handlers from the Env struct
 	http.HandleFunc("/signup", env.handleSignup)
 	http.HandleFunc("/login", env.handleLogin)
 
-	// 4. Start the HTTP server in a goroutine
+	// 5. Start the HTTP server in a goroutine
 	fmt.Println("Server starting on port 8080...")
 	go func() {
 		if err := http.ListenAndServe(":8080", nil); err != nil {
@@ -39,6 +49,6 @@ func main() {
 		}
 	}()
 
-	// 5. Block forever to keep the main goroutine (and the server) running
+	// 6. Block forever to keep the main goroutine (and the server) running
 	select {}
 }

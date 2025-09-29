@@ -3,7 +3,10 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"log"
 	"net/http"
+
+	"github.com/segmentio/kafka-go"
 )
 
 // handleSignup handles the user creation endpoint.
@@ -16,8 +19,31 @@ func (env *Env) handleSignup(w http.ResponseWriter, r *http.Request) {
 	var req LoginRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		http.Error(w, "Invalid JSON", http.StatusBadRequest)
-		return
 	}
+
+	// Produce a message to Kafka in a new goroutine
+	go func() {
+		log.Println("I am here", req.Password, req.Username)
+		userJSON, err := json.Marshal(req)
+		if err != nil {
+			log.Printf("Failed to marshal user data for Kafka: %v", err)
+			return
+		}
+		log.Println("I am here 2", userJSON)
+		err = env.KafkaWriter.WriteMessages(context.Background(),
+			kafka.Message{
+				// Use username as the key for partitioning
+				Key:   []byte(req.Username),
+				Value: userJSON,
+			},
+		)
+
+		if err != nil {
+			log.Printf("Failed to write message to Kafka: %v", err)
+		} else {
+			log.Printf("Successfully sent signup message to Kafka for user: %s", req.Username)
+		}
+	}()
 
 	_, err := env.DB.Exec(context.Background(), "insert into user_info (username, password) values ($1, $2)", req.Username, req.Password)
 	if err != nil {
